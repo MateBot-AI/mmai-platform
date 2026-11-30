@@ -71,15 +71,23 @@ PUBLIC_BASE_URL = os.environ.get("MMAI_PUBLIC_BASE_URL", "").strip().rstrip("/")
 # cannot express). No inline scripts, fonts self-hosted (review L1, L2). The only third party is Google Tag Manager (25 Nov 2026,
 # client/gtm.js on the public MateBot and HomeBot pages): its container script and the measurement / conversion hosts its tags
 # use. A page that carries both this header and the <meta> must satisfy both, so the two lists are kept equal (a test compares them).
+# Two more exact hosts, no wildcards (30 Nov 2026):
+#   https://analytics.google.com      GA4 posts its hits (/g/collect) to this bare host and https://*.analytics.google.com does not match
+#                                     it (a wildcard source needs a subdomain), so the browser blocked them. img-src and connect-src.
+#   https://www.googleadservices.com  Google Ads conversion tags load their script from it, fire their pixel at it and report to it.
+#                                     script-src, img-src and connect-src.
+# frame-src is unchanged: it uses GTM_SCRIPT alone, which is why the Ads host is its own constant.
 GTM_SCRIPT = "https://www.googletagmanager.com"
+GTM_GA4_HOST = "https://analytics.google.com"
+GTM_ADS_HOST = "https://www.googleadservices.com"
 GTM_IMG = ("https://www.googletagmanager.com https://*.google-analytics.com https://*.g.doubleclick.net "
-           "https://www.google.com https://www.google.com.au")
+           "https://www.google.com https://www.google.com.au " + GTM_GA4_HOST + " " + GTM_ADS_HOST)
 GTM_CONNECT = ("https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com "
-               "https://*.g.doubleclick.net https://www.google.com")
+               "https://*.g.doubleclick.net https://www.google.com " + GTM_GA4_HOST + " " + GTM_ADS_HOST)
 
 
 def csp() -> str:
-    return ("default-src 'self'; script-src 'self' " + GTM_SCRIPT + "; style-src 'self' 'unsafe-inline'; "
+    return ("default-src 'self'; script-src 'self' " + GTM_SCRIPT + " " + GTM_ADS_HOST + "; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob: " + GTM_IMG + "; font-src 'self'; connect-src 'self' " + GTM_CONNECT + "; "
             "frame-src 'self' " + GTM_SCRIPT + "; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors " + FRAME_ANCESTORS)
 

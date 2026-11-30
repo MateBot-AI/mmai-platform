@@ -7,7 +7,8 @@ validation and the submission fingerprint, and save it in new nullable columns o
 fail a submission, never overwrite a first save, and is visible to staff only.
 Client (run under node on the real source text, like the other client tests; skipped when node is absent): tracking.js capture and
 storage rules, gtm.js and its staff-route exclusion, the extra `tracking` object on public submits only, and the completion event.
-Page: the script tags, the Content-Security-Policy that lets the two pages load Google Tag Manager, and the unchanged API policy.
+Page: the script tags, the Content-Security-Policy that lets the two pages load Google Tag Manager (and the GA4 and Google Ads
+conversion hosts its tags use), and the unchanged API policy.
 """
 import json
 import re
@@ -369,10 +370,12 @@ def _directives(policy):
 
 
 GTM = "https://www.googletagmanager.com"
+GA4 = "https://analytics.google.com"       # the bare host GA4 posts its hits to (https://*.analytics.google.com does not match it)
+ADS = "https://www.googleadservices.com"   # Google Ads conversion tags: their script, their pixel and their report
 EXPECTED = {
-    "script-src": ["'self'", GTM],
-    "img-src": ["'self'", "data:", "blob:", GTM, "https://*.google-analytics.com", "https://*.g.doubleclick.net", "https://www.google.com", "https://www.google.com.au"],
-    "connect-src": ["'self'", GTM, "https://*.google-analytics.com", "https://*.analytics.google.com", "https://*.g.doubleclick.net", "https://www.google.com"],
+    "script-src": ["'self'", GTM, ADS],
+    "img-src": ["'self'", "data:", "blob:", GTM, "https://*.google-analytics.com", "https://*.g.doubleclick.net", "https://www.google.com", "https://www.google.com.au", GA4, ADS],
+    "connect-src": ["'self'", GTM, "https://*.google-analytics.com", "https://*.analytics.google.com", "https://*.g.doubleclick.net", "https://www.google.com", GA4, ADS],
     "frame-src": ["'self'", GTM],
 }
 UNCHANGED = {"default-src": ["'self'"], "style-src": ["'self'", "'unsafe-inline'"], "font-src": ["'self'"], "form-action": ["'self'"],
@@ -395,6 +398,7 @@ def test_api_responses_keep_their_own_strict_policy(ungated):
         r = c.get(path)
         assert r.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'", path
         assert "googletagmanager" not in r.headers["content-security-policy"]
+        assert "googleadservices" not in r.headers["content-security-policy"] and "analytics.google" not in r.headers["content-security-policy"]
     posted = c.post("/api/public/enquiries", json={"tracking": TRACKING})   # even a refused request
     assert posted.headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
 
@@ -417,6 +421,47 @@ def test_the_static_policy_matches_the_server_policy_and_keeps_the_preview_hash(
     assert {k: v for k, v in meta.items()} == {**{k: v for k, v in server.items() if k != "frame-ancestors"}, "script-src": meta["script-src"]}
     # the HomeBot page has no <meta> policy: the server's header is the only one it gets
     assert "Content-Security-Policy" not in (HOMEBOT / "index.html").read_text(encoding="utf-8")
+
+
+def _allows(sources, url):
+    """Does a CSP source list let a page load this https URL? An exact host, or '*.host' for a host with at least one more label."""
+    host = url.split("/")[2]
+    for source in sources:
+        pattern = source[len("https://"):] if source.startswith("https://") else None
+        if pattern and (host == pattern or (pattern.startswith("*.") and host.endswith(pattern[1:]))):
+            return True
+    return False
+
+
+def test_a_wildcard_source_does_not_match_its_bare_host():
+    # why https://analytics.google.com is listed on its own: the GA4 hits to it were blocked while only https://*.analytics.google.com was
+    assert not _allows(["https://*.analytics.google.com"], GA4 + "/g/collect?v=2&tid=G-ABC123")
+    assert _allows(["https://*.analytics.google.com"], "https://region1.analytics.google.com/g/collect?v=2")
+    assert _allows([GA4], GA4 + "/g/collect?v=2&tid=G-ABC123") and not _allows([GA4], "https://region1.analytics.google.com/g/collect")
+
+
+ADDED = {"script-src": [ADS], "img-src": [GA4, ADS], "connect-src": [GA4, ADS]}   # where each added host is allowed, and only there
+TAG_URLS = {   # what the tags really request (the first connect-src one is the production console error)
+    "script-src": [ADS + "/pagead/conversion_async.js"],
+    "img-src": [GA4 + "/g/collect?v=2&tid=G-ABC123", ADS + "/pagead/1p-conversion/123456789/?label=abc"],
+    "connect-src": [GA4 + "/g/collect?v=2&tid=G-ABC123", ADS + "/pagead/conversion/123456789/?label=abc"],
+}
+
+
+def test_the_ga4_host_and_the_google_ads_conversion_host_are_allowed_in_the_header_and_the_meta(ungated):
+    c, _, _ = ungated
+    server = _directives(c.get("/", headers=HTML).headers["content-security-policy"])
+    meta = _meta_policy()
+    for policy in (server, meta):
+        for name, hosts in ADDED.items():
+            assert all(host in policy[name] for host in hosts), name
+        for name, urls in TAG_URLS.items():
+            assert all(_allows(policy[name], url) for url in urls), name
+        assert ADS not in policy["frame-src"] and GA4 not in policy["frame-src"] and GA4 not in policy["script-src"]   # nothing else widened
+        assert "'unsafe-inline'" not in policy["script-src"] and "'unsafe-eval'" not in policy["script-src"]
+    # and the two lists stay equal (the meta also carries the preview helper's hash, in script-src only)
+    assert meta["img-src"] == server["img-src"] and meta["connect-src"] == server["connect-src"]
+    assert [s for s in meta["script-src"] if not s.startswith("'sha256-")] == server["script-src"]
 
 
 def _script_tags(html):
