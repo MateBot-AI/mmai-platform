@@ -273,7 +273,7 @@ def delete_test_data(c, staff: str | None = None) -> int:
     deletion helper -> explicit-id tombstones for both bots -> one audit row with actor and counts in the same transaction.
     REAL rows, including REAL-flagged orphans whose enquiry is gone, are never deleted or tombstoned here. Returns the number of
     TEST MateBot enquiries removed (unchanged contract)."""
-    from . import db as dbm, homebot, stock_lifecycle
+    from . import db as dbm, homebot, hubspot, stock_lifecycle
     from .db import audit
     with dbm.retention_guard(c, label="delete test data"):
         ids = [int(r_["id"]) for r_ in c.execute("SELECT id FROM enquiries WHERE is_test=1 ORDER BY id").fetchall()]
@@ -290,6 +290,7 @@ def delete_test_data(c, staff: str | None = None) -> int:
                                        f"(groups {x['X1']}, links {x['X2']}, requests {x['X3']}, submission keys {x['X4']}, alerts {x['X5']}, exceptions {x['X6']}, receipt owners {x['X7']}); resolve them first")
         exception_count = int(c.execute("SELECT COUNT(*) FROM exit_exceptions WHERE is_test=1").fetchone()[0])
         stock_lifecycle.delete_groups(c, gids)
+        hubspot.forget(c, hubspot.MATEBOT, ids)   # HubSpot sync rows have no foreign key to the enquiry: removed with the TEST enquiries
         c.execute("DELETE FROM enquiries WHERE is_test=1")
         c.execute("DELETE FROM mate_requests WHERE is_test=1")
         c.execute("DELETE FROM mate_links WHERE is_test=1")

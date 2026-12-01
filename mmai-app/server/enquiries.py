@@ -9,6 +9,7 @@ from . import security as sec
 from . import intro_profile as ip
 from . import apartment_features as feat
 from . import tracking as trk
+from . import hubspot
 from .countries import normalise_country
 from .db import audit, j, now_iso, pj, retention_guard, row, rows, transaction
 from .institutions import institution_list
@@ -1091,6 +1092,7 @@ def purge_expired(c, staff: str | None = None, today: date | None = None) -> dic
                                      AND NOT EXISTS (SELECT 1 FROM group_members gm JOIN groups g ON g.id=gm.group_id WHERE gm.enquiry_id=e.id AND g.status='Leased')""", (cutoff,)))
         ids = [v["id"] for v in victims]
         scrub = forget_generated_text(c, ids)
+        hubspot.forget(c, hubspot.MATEBOT, ids)   # the HubSpot sync rows point at the enquiry without a foreign key: they go with it
         for i in ids:
             c.execute("DELETE FROM enquiries WHERE id=?", (i,))
         # I19(f) / GP11: saved drafts and share links expire with retention too

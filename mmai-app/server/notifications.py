@@ -4,6 +4,9 @@ One consumer per outbox keeps a slow sender from blocking the other queues.
 Normal configured delivery is checked every second, including after restart.
 No new events are produced, held rows are never released, and ambiguous sending
 rows require manual investigation rather than automatic resend.
+
+The HubSpot contact sync (server/hubspot.py) is a fourth queue, off unless MMAI_HUBSPOT=1. Unlike an email, its send can be
+repeated safely, so an interrupted `sending` row is re-queued after a while instead of waiting for a person.
 """
 from __future__ import annotations
 
@@ -11,7 +14,7 @@ import logging
 import os
 import threading
 
-from . import alerts, homebot_receipts, receipts
+from . import alerts, homebot_receipts, hubspot, receipts
 from .db import assert_not_guarded
 
 log = logging.getLogger(__name__)
@@ -29,7 +32,8 @@ def enabled():
 def queues():
     return {"matebot_receipts": (receipts.mail_mode, receipts.deliver_pending),
             "homebot_receipts": (receipts.mail_mode, homebot_receipts.deliver_pending),
-            "internal_alerts": (alerts.alert_mode, alerts.deliver_pending)}
+            "internal_alerts": (alerts.alert_mode, alerts.deliver_pending),
+            "hubspot_sync": (hubspot.mode, hubspot.deliver_pending)}
 
 
 def dispatch_once(c, name):

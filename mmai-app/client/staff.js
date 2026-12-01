@@ -44,9 +44,13 @@
   // Google Ads click id and campaign names the enquirer arrived with (server/tracking.py). Read-only, staff only, shown only when the
   // enquiry came from an ad; plain text, never a link, and no part of matching.
   const AD_TRACKING = [['gclid', 'gclid'], ['gbraid', 'gbraid'], ['wbraid', 'wbraid'], ['utm_campaign', 'Campaign'], ['utm_ad_group', 'Ad group'], ['utm_keyword', 'Keyword']];
+  // HubSpot contact sync (server/hubspot.py): what became of this enquiry's ad details, read-only, on the same card. Present only when the sync wrote a row.
+  const HUBSPOT_STATE = { queued: 'Waiting to send', sending: 'Sending', sent: 'Sent', failed: 'Failed', held: 'Not sent (HubSpot sync was off)', skipped: 'Not sent (nothing to send)' };
   const adTrackingCard = (e, cls = '') => {
     const rows = AD_TRACKING.filter(([k]) => e[k]);
-    return rows.length ? `<div class="card card--tight ${cls}"><h3>Google Ads tracking</h3><dl class="kv">${rows.map(([k, l]) => `<dt>${l}</dt><dd class="mono">${esc(e[k])}</dd>`).join('')}${e.tracking_captured_at ? `<dt>Captured</dt><dd>${fmtDT(e.tracking_captured_at)}</dd>` : ''}</dl><p class="small muted">From the web address the enquirer arrived by. For information only.</p></div>` : '';
+    const hs = e.hubspot_sync;
+    const hubspot = !hs ? '' : `<dt>HubSpot</dt><dd>${esc(HUBSPOT_STATE[hs.status] || hs.status)}${hs.status === 'sent' ? ` · ${hs.action === 'created' ? 'new contact created' : 'existing contact updated'} · ${fmtDT(hs.updated_at)}` : (hs.status === 'failed' || hs.status === 'queued') && hs.last_error ? ` · ${esc(hs.last_error)}` : ''}${hs.note ? `<br><span class="small muted">${esc(hs.note)}</span>` : ''}</dd>`;
+    return rows.length ? `<div class="card card--tight ${cls}"><h3>Google Ads tracking</h3><dl class="kv">${rows.map(([k, l]) => `<dt>${l}</dt><dd class="mono">${esc(e[k])}</dd>`).join('')}${e.tracking_captured_at ? `<dt>Captured</dt><dd>${fmtDT(e.tracking_captured_at)}</dd>` : ''}${hubspot}</dl><p class="small muted">From the web address the enquirer arrived by. For information only.</p></div>` : '';
   };
 
   const state = { user: null, meta: null, ref: null, dataset: 'real', view: 'overview', param: null, host: null, cache: {} };

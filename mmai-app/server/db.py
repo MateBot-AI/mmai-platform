@@ -1241,6 +1241,26 @@ CREATE TABLE IF NOT EXISTS homebot_email_outbox (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, next_attempt_at TEXT, sent_at TEXT,
   UNIQUE(enquiry_id, kind)
 );
+-- 1 Dec 2026, HubSpot contact sync for ad-tracked enquiries (server/hubspot.py). One row per (source, enquiry_id) (UNIQUE): a replayed
+-- submission cannot queue a second sync. `source` is 'matebot' (enquiries) or 'homebot' (homebot_enquiries), so the row cannot carry a
+-- foreign key: the delete paths (staff delete, TEST clear, retention purge) call hubspot.forget next to the enquiry delete, and a sync
+-- that finds its enquiry gone marks the row `skipped`. Rows hold ids, state and short error text only - no email, name, phone, tracking
+-- value or token; the values are read from the enquiry when the sync runs. Status: queued / sending / sent / failed / held / skipped.
+-- Nothing is sent unless MMAI_HUBSPOT=1 and a token is configured (rows made while it is off are `held` and are never back-filled).
+CREATE TABLE IF NOT EXISTS hubspot_outbox (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  enquiry_id INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TEXT,
+  last_error TEXT,
+  hubspot_contact_id TEXT,
+  action TEXT,                         -- created / updated, once sent
+  note TEXT,                           -- fixed text only, e.g. that more than one HubSpot contact had the email
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  UNIQUE(source, enquiry_id)
+);
 -- 8 Nov 2026 (T6 review workflow): append-only history. One row per AI review round of a group and one row per brief written for it
 -- (per person and whole group). Rows are not updated by the application and are deleted only by T5 retention / authorised deletion
 -- (enquiries.forget_generated_text); the group row carries the current state.

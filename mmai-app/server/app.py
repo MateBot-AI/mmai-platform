@@ -26,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 from . import access_facts, accounts, ai, ai_queue, apartment_rejections, group_responses, homebot, homebot_handoff, homebot_shortlist, importer, matching, matebot_live, matebot_travel, outcome_ledger, receipts, rules, scheduler, seed, staff_view, stock_lifecycle, submissions
 from . import apartment_features as feat
 from . import security as sec
-from . import homebot_receipts, notifications
+from . import homebot_receipts, hubspot, notifications
 from .countries import ALL_COUNTRIES, REGIONS, normalise_country
 from .db import ConnectionLostMidOperation, RetentionLockTimeout, audit, connect, is_unique_violation, j, now_iso, pj, retention_guard, row, rows
 from . import exit_exceptions
@@ -497,16 +497,29 @@ def _submission_from(req: Request, scope: str, body: dict, extra: dict, is_test:
     return submissions.reserve(db, key, scope, submissions.fingerprint(body, extra), is_test)
 
 
-def _create_guarded(sub: Optional[submissions.Submission], receipt: bool = False, **kw) -> dict:
+def _queue_hubspot(c, source: str, eid: int) -> None:
+    """HubSpot contact sync intent (server/hubspot.py), written in the enquiry's own transaction through the on_inserted hook. It adds
+    one outbox row for an ad-tracked enquiry and nothing else. A problem of any kind is caught here, so HubSpot can never fail or roll
+    back a submission (unlike the receipts, whose rows must be as durable as the enquiry itself)."""
+    try:
+        hubspot.enqueue_in_transaction(c, source, eid)
+    except Exception as ex:  # noqa: BLE001
+        hubspot.log.warning("hubspot enqueue skipped source=%s enquiry=%s error=%s", source, eid, type(ex).__name__)
+
+
+def _create_guarded(sub: Optional[submissions.Submission], receipt: bool = False, hubspot_sync: bool = False, **kw) -> dict:
     """create_enquiry() with the submission row marked saved in the same (locked) transaction and the key on the enquiry row.
     Raises submissions.Superseded when this request lost the key to a later retry (fencing) or the database refused a second
-    enquiry for the key (UNIQUE backstop): the transaction has been rolled back and the caller replays the other attempt's result."""
+    enquiry for the key (UNIQUE backstop): the transaction has been rolled back and the caller replays the other attempt's result.
+    `hubspot_sync` (public form only) also queues the HubSpot contact sync for an ad-tracked enquiry in that transaction."""
     def hook(c, eid):
         if sub:
             submissions.mark_saved(c, sub, eid)
         if receipt:  # I19(q), public form only: customer + reservations intents in the SAME transaction as the enquiry row
             saved = row(c.execute("SELECT email, is_test FROM enquiries WHERE id=?", (eid,)))  # the address as saved (normalised)
             receipts.enqueue_submission_emails(c, eid, saved and saved["email"], bool(saved and saved["is_test"]))
+        if hubspot_sync:  # public form only; a no-op unless the enquiry carries ad tracking; never fails the save
+            _queue_hubspot(c, hubspot.MATEBOT, eid)
     try:
         return create_enquiry(db, on_inserted=hook, submission_key=sub.key if sub else None, **kw)
     except ValidationError:
@@ -591,7 +604,7 @@ async def submit_public(req: Request, email_token: Optional[str] = None, mate_to
             return JSONResponse({"errors": {"mate_link": f"Sorry, {mate['enquirer_first_name']}'s group is already as big as a shared link allows ({mate['limit']} people, leaving room for at least one more housemate in our largest available apartment), so it cannot take {joining} more."}}, status_code=422)
     try:
         # D1: the public form never sets the Staff-only section; drop those keys (hidden inputs carry DOM defaults such as channel "Phone")
-        e = _create_guarded(sub, receipt=True, a=strip_staff_only(body), channel=channel, is_test=is_test, email_link_id=link_id, party_max=matching.mate_limit(db, "test" if is_test else "real"), tracking=tracking)
+        e = _create_guarded(sub, receipt=True, hubspot_sync=True, a=strip_staff_only(body), channel=channel, is_test=is_test, email_link_id=link_id, party_max=matching.mate_limit(db, "test" if is_test else "real"), tracking=tracking)
     except ValidationError as ve:
         return JSONResponse({"errors": ve.errors}, status_code=422)
     except submissions.Superseded:
@@ -816,9 +829,11 @@ def list_enquiries(staff=Depends(current_staff), q: Optional[str] = None, status
 @app.get("/api/enquiries/{eid}")
 def enquiry_detail(eid: int, staff=Depends(current_staff)):
     try:
-        return get_enquiry(db, eid)
+        e = get_enquiry(db, eid)
     except KeyError:
         raise HTTPException(404, "Not found")
+    e["hubspot_sync"] = hubspot.sync_status(db, hubspot.MATEBOT, eid)   # None when the enquiry has no HubSpot sync row
+    return e
 
 
 @app.post("/api/enquiries", status_code=201)
@@ -907,6 +922,7 @@ def staff_delete_enquiry(eid: int, staff=Depends(current_staff)):
         with retention_guard(db, label="delete enquiry"):
             matching.unlink_from_party(db, eid)  # GP11(n): if they sent the share link, the first friend who joined takes it over
             scrub = forget_generated_text(db, [eid], include_leased=True)  # T5/T15: generated text about them (briefs, reviews, introduction drafts) goes too, leased group or not
+            hubspot.forget(db, hubspot.MATEBOT, [eid])  # the HubSpot sync row has no foreign key to the enquiry: it goes with it
             db.execute("DELETE FROM enquiries WHERE id=?", (eid,))
             submissions.tombstone(db, [eid])  # the form's submission key keeps only an opaque tombstone: a retry cannot recreate the deleted enquiry
             audit(db, staff["display_name"], "delete_enquiry", "enquiry", eid, f"generated text removed: {scrub['brief_rows']} brief row(s), {scrub['review_rows']} review row(s), {scrub['groups_cleared']} group(s) cleared, {scrub['allocations_scrubbed']} allocation(s) scrubbed, {scrub['audit_notes_cleared']} audit note(s) cleared, {scrub['email_links_deleted']} invitation link(s) deleted; {scrub['ai_failure_sinks_neutralised']} earlier AI failure text(s) neutralised; {scrub['audit_errors_neutralised']} earlier link/submission error note(s) neutralised")
@@ -2563,6 +2579,7 @@ async def submit_homebot(req: Request):
         submissions.mark_saved(c, sub, eid)  # same transaction as the enquiry and its people: all rows or none
         homebot_receipts.enqueue_in_transaction(c, eid)
         homebot_shortlist.on_enquiry_created(c, eid)  # T3(a) H2: first requirement version + options job, same transaction (no-op when off)
+        _queue_hubspot(c, hubspot.HOMEBOT, eid)  # ad-tracked enquiries only; never fails the save
 
     try:
         eid = homebot.create(db, body, is_test=is_test, submission_key=key, on_inserted=hook, tracking=tracking)
@@ -2622,9 +2639,11 @@ def homebot_list(staff=Depends(current_staff), dataset: Optional[str] = "real", 
 @app.get("/api/homebot/enquiries/{eid}")
 def homebot_detail(eid: int, staff=Depends(current_staff)):
     try:
-        return homebot.get(db, eid)
+        e = homebot.get(db, eid)
     except KeyError:
         raise HTTPException(404, "Not found")
+    e["hubspot_sync"] = hubspot.sync_status(db, hubspot.HOMEBOT, eid)   # None when the enquiry has no HubSpot sync row
+    return e
 
 
 @app.patch("/api/homebot/enquiries/{eid}")

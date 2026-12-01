@@ -22,6 +22,7 @@ from . import rules, submissions
 from . import security as sec
 from . import apartment_features as feat
 from . import tracking as trk
+from . import hubspot
 
 SOURCE = "homebot"
 CHANNEL = "HomeBot form"
@@ -585,6 +586,7 @@ def delete(c, eid: int, staff: str) -> None:
         get(c, eid)
         homebot_shortlist.forget(c, [eid])   # H2 versions, jobs, shortlists, rejections and their attention alerts go with it
         c.execute("DELETE FROM homebot_email_outbox WHERE enquiry_id=?", (eid,))
+        hubspot.forget(c, hubspot.HOMEBOT, [eid])
         c.execute("DELETE FROM homebot_people WHERE enquiry_id=?", (eid,))
         c.execute("DELETE FROM homebot_enquiries WHERE id=?", (eid,))
         submissions.tombstone(c, [eid], homebot=True)  # a retry of the form's key cannot recreate the deleted enquiry
@@ -602,6 +604,7 @@ def delete_test_data(c) -> list[int]:
         homebot_shortlist.forget(c, ids)
         ph = ",".join("?" * len(ids))
         c.execute(f"DELETE FROM homebot_email_outbox WHERE enquiry_id IN ({ph})", ids)
+        hubspot.forget(c, hubspot.HOMEBOT, ids)
         c.execute(f"DELETE FROM homebot_people WHERE enquiry_id IN ({ph})", ids)
         c.execute(f"DELETE FROM homebot_enquiries WHERE id IN ({ph})", ids)
         _scrub_audit(c, ids)
@@ -633,6 +636,7 @@ def purge_expired(c, today: date | None = None) -> int:
             homebot_shortlist.forget(c, ids)
         for eid in ids:
             c.execute("DELETE FROM homebot_email_outbox WHERE enquiry_id=?", (eid,))
+            hubspot.forget(c, hubspot.HOMEBOT, [eid])
             c.execute("DELETE FROM homebot_people WHERE enquiry_id=?", (eid,))
             c.execute("DELETE FROM homebot_enquiries WHERE id=?", (eid,))
         n = len(ids)
