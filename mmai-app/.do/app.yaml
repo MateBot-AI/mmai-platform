@@ -82,6 +82,19 @@ services:
       - key: MMAI_ALERT_MODE
         scope: RUN_TIME
         value: "off"
+      # HubSpot contact sync (Google Ads tracking fields onto the HubSpot contact): off. NOTIFICATION_OPERATIONS.md says
+      # what it writes and how to run the controlled live test. The private-app token is entered as a secret in the host's
+      # settings only when separately authorised; declaring the key here carries no value. Test enquiries stay out of
+      # HubSpot unless MMAI_HUBSPOT_SYNC_TEST is set to 1 for a deliberate test.
+      - key: MMAI_HUBSPOT
+        scope: RUN_TIME
+        value: "0"
+      - key: HUBSPOT_ACCESS_TOKEN
+        scope: RUN_TIME
+        type: SECRET
+      - key: MMAI_HUBSPOT_SYNC_TEST
+        scope: RUN_TIME
+        value: "0"
       - key: MMAI_ROUTING
         scope: RUN_TIME
         value: "0"

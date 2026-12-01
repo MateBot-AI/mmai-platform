@@ -503,7 +503,8 @@ Not done, and not to be reported as done:
 ## Controlled startup
 
 Keep `MMAI_SCHEDULER=0`, `MMAI_AI_QUEUE=0`, `MMAI_HOMEBOT_MATCHING=0`,
-`MMAI_NOTIFICATIONS=0`, `MMAI_MAIL_MODE=off`, `MMAI_ALERT_MODE=off`,
+`MMAI_NOTIFICATIONS=0`, `MMAI_MAIL_MODE=off`, `MMAI_ALERT_MODE=off`, `MMAI_HUBSPOT=0`
+(with `HUBSPOT_ACCESS_TOKEN` unset and `MMAI_HUBSPOT_SYNC_TEST=0`),
 `MMAI_ROUTING=0`, `MMAI_TRAVEL_AGENT_TOOLS=0`, `MMAI_TRAVEL_AI_REPLY=0` and `MMAI_ROUTING_LIVE_TEST_DATA=0` until the corresponding controlled acceptance is authorised.
 Keep `MMAI_HOMEBOT_REVIEW_BUILD=1` during preparation. Self-hosted HomeBot links
 to the same origin's MateBot form and forces its review submissions to TEST.

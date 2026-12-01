@@ -36,11 +36,14 @@ MMAI_HOMEBOT_MATCHING=0
 MMAI_NOTIFICATIONS=0
 MMAI_MAIL_MODE=off
 MMAI_ALERT_MODE=off
+MMAI_HUBSPOT=0
 MMAI_ROUTING=0
 MMAI_TRAVEL_AGENT_TOOLS=0
 MMAI_TRAVEL_AI_REPLY=0
 MMAI_HOMEBOT_REVIEW_BUILD=1
 ```
+
+Leave `HUBSPOT_ACCESS_TOKEN` unset and `MMAI_HUBSPOT_SYNC_TEST=0` as well: the HubSpot contact sync (`NOTIFICATION_OPERATIONS.md`) is enabled only when separately authorised.
 
 Protect the preparation host from public access. Use synthetic records and explicit TEST links, not live customer information. HomeBot review mode marks its form and MateBot handoff as TEST; this is not a substitute for host access control.
 
