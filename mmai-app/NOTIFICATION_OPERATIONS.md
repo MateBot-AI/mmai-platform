@@ -37,7 +37,7 @@ Off by default. When switched on, an enquiry that arrived from a Google ad is wr
 - Create a HubSpot private app with exactly two scopes: `crm.objects.contacts.read` (find the contact by email) and `crm.objects.contacts.write` (update or create it). Give it no other scope.
 - The worker also needs notifications running (`MMAI_NOTIFICATIONS=1`, or `MMAI_SCHEDULER` left on). Restart the process after changing configuration. With the switch on and no usable token nothing is sent and rows wait as `queued`; `python -m server.hubspot status` names the problem.
 - Enabling never back-fills. An enquiry saved while the switch was off is recorded as `held` and is not sent later, so switching HubSpot on cannot send old enquiries to it. Do not re-queue held rows unless the Google Ads manager asks for those contacts.
-- Do not enable it, or enter the token, until separately authorised. The public Privacy Policy names the services that receive enquiry details and does not mention HubSpot; settle that before enabling.
+- Do not enable it, or enter the token, until separately authorised. The public Privacy Policy now mentions HubSpot and Google Ads (wording approved by the client on 2 December 2026); that wording must be deployed before enabling.
 
 ### Requests (HTTPS to `api.hubapi.com` only; redirects are refused)
 

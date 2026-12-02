@@ -85,8 +85,8 @@ def test_notice_wording_and_page_safety():
         text, low = _text(html), html.lower()
         assert len(re.findall(r"<li>", html)) == clauses, name
         assert f"<title>{title} · MateBot AI</title>" in html and 'lang="en-AU"' in html and "noindex" in html
-        # the Privacy Policy was last changed on its own (Google Tag Manager, deployed 28 November 2026); the Terms were not
-        last_updated = "28 November 2026" if name == "privacy.html" else "16 November 2026"
+        # the Privacy Policy was last changed on its own (HubSpot and Google Ads wording, 2 December 2026); the Terms were not
+        last_updated = "2 December 2026" if name == "privacy.html" else "16 November 2026"
         assert "Matebot AI Pty Ltd" in text and f"Last updated: {last_updated}." in text
         # the contact address is plain text inside the markers that stop the host's edge swapping it for a placeholder
         marked = '<!--email_off--><a href="mailto:reservations@almelb.com.au">reservations@almelb.com.au</a><!--/email_off-->'
@@ -120,6 +120,11 @@ def test_notice_wording_and_page_safety():
                  "We use Google Tag Manager to measure how visitors use this site and whether they arrived from our advertising. "
                  "This may set analytics and advertising cookies. "
                  "If you arrived from a Google ad, the ad click reference is saved with your enquiry so we can understand which ads help people find us.",
+                 "If you arrived from a Google ad, your contact details and the ad click reference are also saved in our customer system (HubSpot) "
+                 "so our team can follow up. "
+                 "If you later book an inspection or sign a lease, Google Ads receives only the ad click reference and the date of that inspection "
+                 "or lease from HubSpot, never your name, email address or phone number, so we can understand which ads lead to bookings. "
+                 "Google's handling of this information is described in the Google Privacy Policy.",
                  "If you arrived from a Google ad, your browser also keeps the ad click reference and campaign names "
                  "(in session and local storage) for up to 90 days.",
                  "staff member signed in; it can be read only by this site, is sent only over a secure connection, lasts up to 30 days"):
