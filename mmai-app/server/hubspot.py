@@ -63,7 +63,7 @@ Configuration (environment; read when used, so they are never cached on an objec
                           from the environment at send time, held in no object attribute, never logged, never in error text, never
                           stored. With the switch on and no token nothing is sent and rows stay `queued`.
   MMAI_HUBSPOT_SYNC_TEST  0 (default) | 1: TEST enquiries are synced too (controlled live test only).
-  notifications.enabled() (MMAI_NOTIFICATIONS, default MMAI_SCHEDULER) also has to be on for the worker to run.
+  The worker runs on MMAI_HUBSPOT alone; MMAI_NOTIFICATIONS / MMAI_SCHEDULER (email) do not affect it.
   urllib honours HTTP_PROXY / HTTPS_PROXY from the environment, as every urllib client does: keep them unset or trusted on the host.
 
 Privacy: logs and the outbox carry ids, states, HTTP statuses and error classes only. Response bodies are never logged or stored;

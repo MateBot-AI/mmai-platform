@@ -29,6 +29,12 @@ def enabled():
     return os.environ.get("MMAI_NOTIFICATIONS", os.environ.get("MMAI_SCHEDULER", "1")) == "1"
 
 
+def queue_enabled(name):
+    """The three email/alert queues follow MMAI_NOTIFICATIONS (default MMAI_SCHEDULER). The HubSpot sync queue is controlled
+    only by its own switch MMAI_HUBSPOT (hubspot.mode()), so it can run while email stays off."""
+    return name == "hubspot_sync" or enabled()
+
+
 def queues():
     return {"matebot_receipts": (receipts.mail_mode, receipts.deliver_pending),
             "homebot_receipts": (receipts.mail_mode, homebot_receipts.deliver_pending),
@@ -38,7 +44,7 @@ def queues():
 
 def dispatch_once(c, name):
     mode, deliver = queues()[name]
-    if not enabled() or mode() == "off":
+    if not queue_enabled(name) or mode() == "off":
         return None  # no database reads, threads or transport construction while disabled
     assert_not_guarded(c, "notification dispatch")
     return deliver(c, limit=LIMIT)
@@ -54,11 +60,9 @@ def _loop(c, name):
 
 
 def start(c):
-    if not enabled():
-        return []
     with _start_lock:
         for name, (mode, _) in queues().items():
-            if mode() == "off" or (name in _threads and _threads[name].is_alive()):
+            if not queue_enabled(name) or mode() == "off" or (name in _threads and _threads[name].is_alive()):
                 continue
             worker = threading.Thread(target=_loop, args=(c, name), daemon=True, name=f"mmai-{name}")
             _threads[name] = worker
